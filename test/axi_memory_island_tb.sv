@@ -7,6 +7,7 @@
 
 `include "axi/typedef.svh"
 `include "axi/assign.svh"
+`include "rel_axi/typedef.svh"
 
 `include "common_cells/assertions.svh"
 
@@ -27,6 +28,8 @@ module axi_memory_island_tb #(
   parameter int unsigned NumRMWCuts        = 0,
   parameter bit          HwInitEnabled     = 1'b0,
   parameter int unsigned ScrubInterval     = 0,
+  // Test rel_axi_memory_island_wrap, through codecs on the tb side
+  parameter bit          RelPorts          = 1'b0,
   parameter time         CyclTime          = 10ns,
   parameter time         ApplTime          = 2ns,
   parameter time         TestTime          = 8ns,
@@ -598,53 +601,182 @@ module axi_memory_island_tb #(
     else bank_init <= 1'b0;
   end
 
-  axi_memory_island_wrap #(
-    .AddrWidth       (AddrWidth),
-    .NarrowDataWidth (NarrowDataWidth),
-    .WideDataWidth   (WideDataWidth),
-    .AxiNarrowIdWidth(AxiIdWidth),
-    .AxiWideIdWidth  (AxiIdWidth),
-    .axi_narrow_req_t(narrow_req_t),
-    .axi_narrow_rsp_t(narrow_resp_t),
-    .axi_wide_req_t  (wide_req_t),
-    .axi_wide_rsp_t  (wide_resp_t),
-    .NumNarrowReq    (NumNarrowReq),
-    .NumWideReq      (NumWideReq),
+  if (RelPorts) begin : gen_rel_dut
+    localparam rel_pkg::axi_layout_t NarrowLayout = rel_pkg::axi_layout(
+        AddrWidth, AxiIdWidth, NarrowDataWidth, AxiUserWidth
+    );
+    localparam rel_pkg::axi_layout_t WideLayout = rel_pkg::axi_layout(
+        AddrWidth, AxiIdWidth, WideDataWidth, AxiUserWidth
+    );
+    typedef `REL_AXI_REQ_T(NarrowLayout) rel_narrow_req_t;
+    typedef `REL_AXI_RESP_T(NarrowLayout) rel_narrow_rsp_t;
+    typedef `REL_AXI_REQ_T(WideLayout) rel_wide_req_t;
+    typedef `REL_AXI_RESP_T(WideLayout) rel_wide_rsp_t;
 
-    .SpillNarrowReqEntry (0),
-    .SpillNarrowRspEntry (0),
-    .SpillNarrowReqRouted(0),
-    .SpillNarrowRspRouted(0),
+    rel_narrow_req_t [NumNarrowReq-1:0] rel_narrow_req;
+    rel_narrow_rsp_t [NumNarrowReq-1:0] rel_narrow_rsp;
+    rel_wide_req_t   [  NumWideReq-1:0] rel_wide_req;
+    rel_wide_rsp_t   [  NumWideReq-1:0] rel_wide_rsp;
+    logic [TotalReq-1:0] codec_ce, codec_ue;
 
-    .SpillWideReqEntry (0),
-    .SpillWideRspEntry (0),
-    .SpillWideReqRouted(0),
-    .SpillWideRspRouted(0),
-    .SpillWideReqSplit (0),
-    .SpillWideRspSplit (0),
+    for (genvar i = 0; i < NumNarrowReq; i++) begin : gen_narrow_codec
+      rel_axi_mgr_codec #(
+        .aw_chan_t(narrow_aw_chan_t),
+        .w_chan_t (narrow_w_chan_t),
+        .b_chan_t (narrow_b_chan_t),
+        .ar_chan_t(narrow_ar_chan_t),
+        .r_chan_t (narrow_r_chan_t),
+        .req_t    (narrow_req_t),
+        .rsp_t    (narrow_resp_t),
+        .rel_req_t(rel_narrow_req_t),
+        .rel_rsp_t(rel_narrow_rsp_t),
+        .Layout   (NarrowLayout)
+      ) i_codec (
+        .req_i    (dut_narrow_req[i]),
+        .rsp_o    (dut_narrow_rsp[i]),
+        .rel_req_o(rel_narrow_req[i]),
+        .rel_rsp_i(rel_narrow_rsp[i]),
+        .ce_o     (codec_ce[i]),
+        .ue_o     (codec_ue[i])
+      );
+    end
 
-    .SpillReqBank    (0),
-    .SpillRspBank    (0),
-    .WidePriorityWait(3),
+    for (genvar i = 0; i < NumWideReq; i++) begin : gen_wide_codec
+      rel_axi_mgr_codec #(
+        .aw_chan_t(wide_aw_chan_t),
+        .w_chan_t (wide_w_chan_t),
+        .b_chan_t (wide_b_chan_t),
+        .ar_chan_t(wide_ar_chan_t),
+        .r_chan_t (wide_r_chan_t),
+        .req_t    (wide_req_t),
+        .rsp_t    (wide_resp_t),
+        .rel_req_t(rel_wide_req_t),
+        .rel_rsp_t(rel_wide_rsp_t),
+        .Layout   (WideLayout)
+      ) i_codec (
+        .req_i    (dut_wide_req[i]),
+        .rsp_o    (dut_wide_rsp[i]),
+        .rel_req_o(rel_wide_req[i]),
+        .rel_rsp_i(rel_wide_rsp[i]),
+        .ce_o     (codec_ce[NumNarrowReq+i]),
+        .ue_o     (codec_ue[NumNarrowReq+i])
+      );
+    end
 
-    .NumWideBanks     (NumWideBanks),
-    .NarrowExtraBF    (NarrowExtraBF),
-    .WordsPerBank     (WordsPerBank),
-    .MemorySimInit    (HwInitEnabled ? "random" : "zeros"),
-    .BankAccessLatency(BankAccessLatency),
-    .NumRMWCuts       (NumRMWCuts),
-    .HwInitEnabled    (HwInitEnabled),
-    .ScrubInterval    (ScrubInterval)
-  ) i_dut (
-    .clk_i           (clk),
-    .rst_ni          (rst_n),
-    .bank_init_i     (bank_init),
-    .bank_init_busy_o(),
-    .axi_narrow_req_i(dut_narrow_req),
-    .axi_narrow_rsp_o(dut_narrow_rsp),
-    .axi_wide_req_i  (dut_wide_req),
-    .axi_wide_rsp_o  (dut_wide_rsp)
-  );
+    // No faults are injected, so the tb-side codecs may not flag either
+    always_ff @(posedge clk) begin
+      if (rst_n && |{codec_ce, codec_ue}) $error("tb codec flagged an ECC error");
+    end
+
+    rel_axi_memory_island_wrap #(
+      .AddrWidth           (AddrWidth),
+      .NarrowDataWidth     (NarrowDataWidth),
+      .WideDataWidth       (WideDataWidth),
+      .UserWidth           (AxiUserWidth),
+      .AxiNarrowIdWidth    (AxiIdWidth),
+      .AxiWideIdWidth      (AxiIdWidth),
+      .axi_narrow_aw_chan_t(narrow_aw_chan_t),
+      .axi_narrow_w_chan_t (narrow_w_chan_t),
+      .axi_narrow_b_chan_t (narrow_b_chan_t),
+      .axi_narrow_ar_chan_t(narrow_ar_chan_t),
+      .axi_narrow_r_chan_t (narrow_r_chan_t),
+      .axi_narrow_req_t    (narrow_req_t),
+      .axi_narrow_rsp_t    (narrow_resp_t),
+      .axi_wide_aw_chan_t  (wide_aw_chan_t),
+      .axi_wide_w_chan_t   (wide_w_chan_t),
+      .axi_wide_b_chan_t   (wide_b_chan_t),
+      .axi_wide_ar_chan_t  (wide_ar_chan_t),
+      .axi_wide_r_chan_t   (wide_r_chan_t),
+      .axi_wide_req_t      (wide_req_t),
+      .axi_wide_rsp_t      (wide_resp_t),
+      .NumNarrowReq        (NumNarrowReq),
+      .NumWideReq          (NumWideReq),
+      .CutNarrow           (1'b1),
+      .CutWide             (1'b1),
+
+      .SpillNarrowReqEntry (0),
+      .SpillNarrowRspEntry (0),
+      .SpillNarrowReqRouted(0),
+      .SpillNarrowRspRouted(0),
+
+      .SpillWideReqEntry (0),
+      .SpillWideRspEntry (0),
+      .SpillWideReqRouted(0),
+      .SpillWideRspRouted(0),
+      .SpillWideReqSplit (0),
+      .SpillWideRspSplit (0),
+
+      .SpillReqBank    (0),
+      .SpillRspBank    (0),
+      .WidePriorityWait(3),
+
+      .NumWideBanks     (NumWideBanks),
+      .NarrowExtraBF    (NarrowExtraBF),
+      .WordsPerBank     (WordsPerBank),
+      .MemorySimInit    (HwInitEnabled ? "random" : "zeros"),
+      .BankAccessLatency(BankAccessLatency),
+      .NumRMWCuts       (NumRMWCuts),
+      .HwInitEnabled    (HwInitEnabled),
+      .ScrubInterval    (ScrubInterval)
+    ) i_dut (
+      .clk_i           (clk),
+      .rst_ni          (rst_n),
+      .bank_init_i     (bank_init),
+      .bank_init_busy_o(),
+      .rel_narrow_req_i(rel_narrow_req),
+      .rel_narrow_rsp_o(rel_narrow_rsp),
+      .rel_wide_req_i  (rel_wide_req),
+      .rel_wide_rsp_o  (rel_wide_rsp)
+    );
+  end else begin : gen_dut
+    axi_memory_island_wrap #(
+      .AddrWidth       (AddrWidth),
+      .NarrowDataWidth (NarrowDataWidth),
+      .WideDataWidth   (WideDataWidth),
+      .AxiNarrowIdWidth(AxiIdWidth),
+      .AxiWideIdWidth  (AxiIdWidth),
+      .axi_narrow_req_t(narrow_req_t),
+      .axi_narrow_rsp_t(narrow_resp_t),
+      .axi_wide_req_t  (wide_req_t),
+      .axi_wide_rsp_t  (wide_resp_t),
+      .NumNarrowReq    (NumNarrowReq),
+      .NumWideReq      (NumWideReq),
+
+      .SpillNarrowReqEntry (0),
+      .SpillNarrowRspEntry (0),
+      .SpillNarrowReqRouted(0),
+      .SpillNarrowRspRouted(0),
+
+      .SpillWideReqEntry (0),
+      .SpillWideRspEntry (0),
+      .SpillWideReqRouted(0),
+      .SpillWideRspRouted(0),
+      .SpillWideReqSplit (0),
+      .SpillWideRspSplit (0),
+
+      .SpillReqBank    (0),
+      .SpillRspBank    (0),
+      .WidePriorityWait(3),
+
+      .NumWideBanks     (NumWideBanks),
+      .NarrowExtraBF    (NarrowExtraBF),
+      .WordsPerBank     (WordsPerBank),
+      .MemorySimInit    (HwInitEnabled ? "random" : "zeros"),
+      .BankAccessLatency(BankAccessLatency),
+      .NumRMWCuts       (NumRMWCuts),
+      .HwInitEnabled    (HwInitEnabled),
+      .ScrubInterval    (ScrubInterval)
+    ) i_dut (
+      .clk_i           (clk),
+      .rst_ni          (rst_n),
+      .bank_init_i     (bank_init),
+      .bank_init_busy_o(),
+      .axi_narrow_req_i(dut_narrow_req),
+      .axi_narrow_rsp_o(dut_narrow_rsp),
+      .axi_wide_req_i  (dut_wide_req),
+      .axi_wide_rsp_o  (dut_wide_rsp)
+    );
+  end
 
   // Golden model
 

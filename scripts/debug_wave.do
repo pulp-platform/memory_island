@@ -50,4 +50,4 @@ add wave -noupdate -group compare2 {/axi_memory_island_tb/gen_narrow_check[2]/i_
 add wave -noupdate -group compare3 {/axi_memory_island_tb/gen_narrow_check[3]/i_narrow_compare/i_axi_bus_compare/*}
 add wave -noupdate -group compare4_w {/axi_memory_island_tb/gen_wide_check[0]/i_wide_compare/i_axi_bus_compare/*}
 add wave -noupdate -group compare5_w {/axi_memory_island_tb/gen_wide_check[1]/i_wide_compare/i_axi_bus_compare/*}
-add wave -noupdate -group memory_island /axi_memory_island_tb/i_dut/i_memory_island/*
+add wave -noupdate -group memory_island /axi_memory_island_tb/gen_dut/i_dut/i_memory_island/*
