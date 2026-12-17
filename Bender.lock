@@ -56,6 +56,14 @@ packages:
     - axi
     - common_cells
     - common_verification
+  rel_dora_interco:
+    revision: 329b49bcfbbedab72528aedb94f7c2393e4f438d
+    version: null
+    source:
+      Git: https://iis-git.ee.ethz.ch/dora/rel_dora_interco.git
+    dependencies:
+    - axi
+    - common_cells
   tech_cells_generic:
     revision: 3a3de73632a06826b1bd9c65a0a2e92b32016845
     version: 0.2.14
